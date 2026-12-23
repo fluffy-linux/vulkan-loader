@@ -31,6 +31,9 @@
 #include "loader.h"
 
 #include <errno.h>
+#if defined(__linux__)
+#include <glob.h>
+#endif
 #include <inttypes.h>
 #include <limits.h>
 #include <stdio.h>
@@ -3342,6 +3345,30 @@ VkResult copy_data_file_info(const struct loader_instance *inst, const char *cur
                     }
                 }
 
+#if defined(__linux__)
+                // An element with a wildcard (/sw/*/share: every Fluffy package's own directory) stands for
+                // the paths it matches.
+                if (strchr(new_str, '*') != NULL) {
+                    glob_t matches;
+                    VkResult glob_res = VK_SUCCESS;
+                    int err = glob(new_str, 0, NULL, &matches);
+                    loader_instance_heap_free(inst, new_str);
+                    if (err == GLOB_NOSPACE) {
+                        return VK_ERROR_OUT_OF_HOST_MEMORY;
+                    }
+                    for (size_t m = 0; err == 0 && m < matches.gl_pathc && glob_res == VK_SUCCESS; m++) {
+                        glob_res = copy_str_to_string_list(inst, search_paths, matches.gl_pathv[m], strlen(matches.gl_pathv[m]));
+                    }
+                    if (err == 0) {
+                        globfree(&matches);
+                    }
+                    if (glob_res != VK_SUCCESS) {
+                        return glob_res;
+                    }
+                    start = stop;
+                    continue;
+                }
+#endif
                 VkResult res = append_str_to_string_list_if_unique(inst, search_paths, new_str);
                 if (VK_SUCCESS != res) {
                     return res;
